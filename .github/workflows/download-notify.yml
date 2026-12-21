@@ -1,0 +1,199 @@
+
+name: Release Download Notification
+
+on:
+  schedule:
+    - cron: "17 9 1 * *"
+      timezone: "Asia/Tokyo"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-downloads:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check downloads and send notification
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          MAIN_REPOSITORY: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          # ==================================
+          # 監視するリポジトリをここに記入
+          # ==================================
+
+          REPOSITORIES = [
+              "ukakaga/ghost",
+              "ukakaga/balloon",
+          ]
+
+          # ==================================
+
+          STATE_FILE = "download-counts.json"
+
+          github_token = os.environ["GITHUB_TOKEN"]
+
+          # 全リポジトリのダウンロード数を取得
+          current = {}
+
+          for repo in REPOSITORIES:
+              print(f"Checking: {repo}")
+              page = 1
+
+              while True:
+                  url = (
+                      f"https://api.github.com/repos/{repo}"
+                      f"/releases?per_page=100&page={page}"
+                  )
+
+                  req = urllib.request.Request(
+                      url,
+                      headers={
+                          "Accept": "application/vnd.github+json",
+                          "Authorization": f"Bearer {github_token}",
+                          "X-GitHub-Api-Version": "2022-11-28"
+                      }
+                  )
+
+                  with urllib.request.urlopen(req) as response:
+                      releases = json.load(response)
+
+                  for release in releases:
+                      if release["draft"]:
+                          continue
+
+                      for asset in release["assets"]:
+                          key = f"{repo}#{asset['id']}"
+
+                          current[key] = {
+                              "repository": repo,
+                              "tag": release["tag_name"],
+                              "name": asset["name"],
+                              "count": asset["download_count"],
+                              "url": asset["browser_download_url"]
+                          }
+
+                  if len(releases) < 100:
+                      break
+
+                  page += 1
+
+          print(f"Found {len(current)} release assets.")
+
+          # 前回の記録を読み込む
+          if os.path.exists(STATE_FILE):
+              with open(STATE_FILE, encoding="utf-8") as f:
+                  previous = json.load(f)
+
+              # 旧バージョンの記録形式を引き継ぐ
+              migrated = {}
+              main_repo = os.environ["MAIN_REPOSITORY"]
+
+              for key, value in previous.items():
+                  if key.isdigit():
+                      migrated[f"{main_repo}#{key}"] = value
+                  else:
+                      migrated[key] = value
+
+              previous = migrated
+
+          else:
+              previous = None
+
+          # 初回は基準値を保存するだけ
+          if previous is None:
+              with open(STATE_FILE, "w", encoding="utf-8") as f:
+                  json.dump(current, f, ensure_ascii=False, indent=2)
+
+              print("Initial baseline saved. No email sent.")
+              exit(0)
+
+          # 増加したファイルを探す
+          increases = []
+
+          for key, item in current.items():
+              if key not in previous:
+                  print(f"New asset registered: {key}")
+                  continue
+
+              old_count = previous[key]["count"]
+              new_count = item["count"]
+
+              if new_count > old_count:
+                  increases.append((item, old_count, new_count))
+
+          # 増加があった場合だけメール送信
+          if increases:
+              lines = [
+                  "GitHub Releaseのダウンロード数が増加したよ。",
+                  ""
+              ]
+
+              for item, old, new in increases:
+                  lines.extend([
+                      f"Repository: {item['repository']}",
+                      f"Release: {item['tag']}",
+                      f"File: {item['name']}",
+                      f"前回: {old}",
+                      f"今回: {new}",
+                      f"増加: +{new - old}",
+                      f"URL: {item['url']}",
+                      ""
+                  ])
+
+              payload = {
+                  "from": "GitHub Downloads <onboarding@resend.dev>",
+                  "to": [os.environ["NOTIFY_EMAIL"]],
+                  "subject": "GitHub Release ダウンロード数のお知らせ",
+                  "text": "\n".join(lines)
+              }
+
+              data = json.dumps(payload).encode("utf-8")
+
+              mail_req = urllib.request.Request(
+                  "https://api.resend.com/emails",
+                  data=data,
+                  headers={
+                      "Authorization": (
+                          "Bearer " + os.environ["RESEND_API_KEY"]
+                      ),
+                      "Content-Type": "application/json"
+                  },
+                  method="POST"
+              )
+
+              with urllib.request.urlopen(mail_req) as response:
+                  print("Email sent:", response.read().decode("utf-8"))
+
+          else:
+              print("No download increases. No email sent.")
+
+          # 今回の数値を保存
+          with open(STATE_FILE, "w", encoding="utf-8") as f:
+              json.dump(current, f, ensure_ascii=False, indent=2)
+
+          print("Download counts saved.")
+
+          PY
+
+      - name: Save download counts
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add download-counts.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update release download counts"
+            git push
+          fi
