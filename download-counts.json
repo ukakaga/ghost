@@ -1,0 +1,23 @@
+{
+  "ukakaga/ghost#914969566": {
+    "repository": "ukakaga/ghost",
+    "tag": "v2.0.0",
+    "name": "Alice_in_Candyland.nar",
+    "count": 2,
+    "url": "https://github.com/ukakaga/ghost/releases/download/v2.0.0/Alice_in_Candyland.nar"
+  },
+  "ukakaga/ghost#914963614": {
+    "repository": "ukakaga/ghost",
+    "tag": "v1.0.0",
+    "name": "Alice_in_Candyland.nar",
+    "count": 1,
+    "url": "https://github.com/ukakaga/ghost/releases/download/v1.0.0/Alice_in_Candyland.nar"
+  },
+  "ukakaga/balloon#915000225": {
+    "repository": "ukakaga/balloon",
+    "tag": "v1.0.0",
+    "name": "overhead_white.nar",
+    "count": 1,
+    "url": "https://github.com/ukakaga/balloon/releases/download/v1.0.0/overhead_white.nar"
+  }
+}
