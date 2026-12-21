@@ -79,7 +79,7 @@ jobs:
 
                           current[key] = {
                               "repository": repo,
-                              "tag": release["tag_name"],
+                              "release_name": release["name"] or release["tag_name"],
                               "name": asset["name"],
                               "count": asset["download_count"],
                               "url": asset["browser_download_url"]
@@ -137,26 +137,23 @@ jobs:
           # 増加があった場合だけメール送信
           if increases:
               lines = [
-                  "GitHub Releaseのダウンロード数が増加したよ。",
+                  "GitHub Release で配布中のファイルをダウンロードしてくれた人がいたみたい！",
                   ""
               ]
 
               for item, old, new in increases:
                   lines.extend([
-                      f"Repository: {item['repository']}",
-                      f"Release: {item['tag']}",
-                      f"File: {item['name']}",
+                      f"Release: {item['release_name']}",
                       f"前回: {old}",
                       f"今回: {new}",
                       f"増加: +{new - old}",
-                      f"URL: {item['url']}",
                       ""
                   ])
 
               payload = {
                   "from": "GitHub Downloads <onboarding@resend.dev>",
                   "to": [os.environ["NOTIFY_EMAIL"]],
-                  "subject": "GitHub Release ダウンロード数のお知らせ",
+                  "subject": "【月間レポート】GitHub Release のダウンロード",
                   "text": "\n".join(lines)
               }
 
